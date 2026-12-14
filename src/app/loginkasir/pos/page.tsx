@@ -140,8 +140,6 @@ const STORE = {
   phone: '021-7280-1122',
 }
 
-const QUICK_CASH = [50000, 100000, 150000, 200000]
-
 const DISCOUNT_TYPE_LABEL: Record<DiscountType, string> = {
   NONE: 'Tanpa Diskon',
   FIXED: 'Potongan Tetap (Rp)',
@@ -210,7 +208,9 @@ export default function PosPage() {
 
   const paid = Math.max(0, Math.round(Number(paidInput) || 0))
   const change = paid - total
-  const insufficient = paid < total
+  const hasPaidInput = paidInput.length > 0
+  const insufficient = hasPaidInput && paid < total
+  const paymentReady = hasPaidInput && paid >= total
 
   /* ------------------------------- cart ops ------------------------------- */
 
@@ -450,12 +450,12 @@ export default function PosPage() {
 
   const openPayment = () => {
     if (cart.length === 0) return
-    setPaidInput(String(total))
+    setPaidInput('')
     setPaymentOpen(true)
   }
 
   const handleCheckout = async () => {
-    if (cart.length === 0 || insufficient || checkingOut) return
+    if (cart.length === 0 || !paymentReady || checkingOut) return
     setCheckingOut(true)
     try {
       const res = await fetch('/api/pos/checkout', {
@@ -851,15 +851,17 @@ export default function PosPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Pembayaran</DialogTitle>
-            <DialogDescription>Periksa jumlah pembayaran sebelum menyelesaikan transaksi.</DialogDescription>
+            <DialogDescription>
+              Masukkan jumlah uang yang diterima. Kembalian akan dihitung otomatis.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="flex items-center justify-between rounded-md bg-secondary px-4 py-3">
-              <span className="text-sm text-muted-foreground">Total Tagihan</span>
-              <span className="text-xl font-bold">{formatIDR(total)}</span>
+            <div className="rounded-lg bg-secondary px-4 py-3">
+              <p className="text-xs font-medium text-muted-foreground">Total yang harus dibayar</p>
+              <p className="mt-1 text-2xl font-bold">{formatIDR(total)}</p>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="paid-amount">Jumlah Dibayar</Label>
+              <Label htmlFor="paid-amount">Uang diterima</Label>
               <Input
                 id="paid-amount"
                 autoFocus
@@ -867,44 +869,42 @@ export default function PosPage() {
                 value={paidInput}
                 onChange={(e) => setPaidInput(e.target.value.replace(/[^0-9]/g, ''))}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !insufficient) handleCheckout()
+                  if (e.key === 'Enter' && paymentReady) handleCheckout()
                 }}
+                aria-describedby="paid-amount-hint"
                 className="h-12 text-lg font-semibold"
-                placeholder="0"
+                placeholder="Masukkan nominal"
               />
+              <p id="paid-amount-hint" className="text-xs text-muted-foreground">
+                Ketik angka saja, tanpa titik atau simbol Rp.
+              </p>
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 font-semibold"
-                onClick={() => setPaidInput(String(total))}
-              >
-                Uang Pas
-              </Button>
-              {QUICK_CASH.map((amount) => (
-                <Button
-                  key={amount}
-                  type="button"
-                  variant="outline"
-                  className="h-11 font-mono text-sm"
-                  onClick={() => setPaidInput(String(amount))}
-                >
-                  {new Intl.NumberFormat('id-ID').format(amount)}
-                </Button>
-              ))}
-            </div>
-            <div className="flex items-center justify-between rounded-md border border-border px-4 py-3">
-              {paid >= total ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className={cn(
+                'flex items-center justify-between gap-3 rounded-lg border px-4 py-3',
+                paymentReady
+                  ? 'border-emerald-200 bg-emerald-50'
+                  : insufficient
+                    ? 'border-red-200 bg-red-50'
+                    : 'border-border bg-secondary'
+              )}
+            >
+              {paymentReady ? (
                 <>
-                  <span className="text-sm text-muted-foreground">Kembalian</span>
-                  <span className="text-base font-bold text-emerald-700">{formatIDR(change)}</span>
+                  <span className="text-sm font-medium text-emerald-800">Kembalian</span>
+                  <span className="text-base font-bold text-emerald-800">{formatIDR(change)}</span>
                 </>
+              ) : insufficient ? (
+                <div>
+                  <p className="text-sm font-semibold text-red-800">Uang pembayaran belum cukup</p>
+                  <p className="mt-0.5 text-xs text-red-700">
+                    Masih kurang <span className="font-bold">{formatIDR(total - paid)}</span>. Tambahkan pembayaran untuk melanjutkan.
+                  </p>
+                </div>
               ) : (
-                <>
-                  <span className="text-sm text-muted-foreground">Pembayaran kurang</span>
-                  <span className="text-base font-bold text-red-700">Kurang {formatIDR(total - paid)}</span>
-                </>
+                <p className="text-sm text-muted-foreground">Masukkan jumlah uang yang diterima untuk melihat kembalian.</p>
               )}
             </div>
             <div className="space-y-1.5">
@@ -923,7 +923,7 @@ export default function PosPage() {
             </Button>
             <Button
               onClick={handleCheckout}
-              disabled={insufficient || checkingOut}
+              disabled={!paymentReady || checkingOut}
               className="h-12 flex-1 bg-accent text-base font-semibold text-white hover:bg-accent/90"
             >
               {checkingOut && <Loader2 className="size-4 animate-spin" aria-hidden />}
